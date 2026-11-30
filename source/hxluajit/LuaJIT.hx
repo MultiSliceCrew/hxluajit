@@ -156,4 +156,37 @@ extern class LuaJIT
 	 */
 	@:native('LUAJIT_VERSION_SYM')
 	static function VERSION_SYM():Void;
+
+	/**
+	 * Turns the JIT compiler on.
+	 *
+	 * @param L The Lua state.
+	 * @return 1 on success.
+	 */
+	static inline function on(L:cpp.RawPointer<Lua_State>):Int
+	{
+		return setmode(L, 0, MODE_ENGINE | MODE_ON);
+	}
+
+	/**
+	 * Turns the JIT compiler off, so everything runs in the interpreter.
+	 *
+	 * @param L The Lua state.
+	 * @return 1 on success.
+	 */
+	static inline function off(L:cpp.RawPointer<Lua_State>):Int
+	{
+		return setmode(L, 0, MODE_ENGINE | MODE_OFF);
+	}
+
+	/**
+	 * Throws away all the compiled code.
+	 *
+	 * @param L The Lua state.
+	 * @return 1 on success.
+	 */
+	static inline function flush(L:cpp.RawPointer<Lua_State>):Int
+	{
+		return setmode(L, 0, MODE_ENGINE | MODE_FLUSH);
+	}
 }

@@ -83,6 +83,45 @@ extern class Lua
 	static function upvalueindex(i:Int):Int;
 
 	/**
+	 * Converts a relative stack index into an absolute one, like `lua_absindex` from Lua 5.2.
+	 *
+	 * @param L The Lua state.
+	 * @param idx The stack index.
+	 * @return The absolute index.
+	 */
+	static inline function absindex(L:cpp.RawPointer<Lua_State>, idx:Int):Int
+	{
+		return (idx > 0 || idx <= REGISTRYINDEX) ? idx : gettop(L) + idx + 1;
+	}
+
+	/**
+	 * Checks whether the value at the given index is a number without a fractional part, like `lua_isinteger` from Lua 5.3.
+	 *
+	 * @param L The Lua state.
+	 * @param idx The stack index.
+	 * @return 1 when it is an integer, 0 otherwise.
+	 */
+	static inline function isinteger(L:cpp.RawPointer<Lua_State>, idx:Int):Int
+	{
+		if (type(L, idx) != TNUMBER)
+			return 0;
+		final value:Float = tonumber(L, idx);
+		return value == Math.ffloor(value) && Math.abs(value) < 9007199254740992.0 ? 1 : 0;
+	}
+
+	/**
+	 * Returns the raw length of the value at the given index, like `lua_rawlen` from Lua 5.2.
+	 *
+	 * @param L The Lua state.
+	 * @param idx The stack index.
+	 * @return The length.
+	 */
+	static inline function rawlen(L:cpp.RawPointer<Lua_State>, idx:Int):Int
+	{
+		return cast objlen(L, idx);
+	}
+
+	/**
 	 * Status code for success.
 	 */
 	@:native('LUA_OK')

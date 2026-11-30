@@ -1,6 +1,6 @@
 {
 	"name": "hxluajit",
-	"url": "https://github.com/MAJigsaw77/hxluajit",
+	"url": "https://github.com/MultiSliceCrew/hxluajit",
 	"license": "MIT",
 	"tags": [
 		"cpp",
@@ -8,10 +8,11 @@
 		"haxe"
 	],
 	"description": "Haxe/hxcpp @:native bindings for LuaJIT.",
-	"version": "1.0.5",
-	"releasenote": "Some improvements and updated LuaJIT libs.",
+	"version": "1.1.0",
+	"releasenote": "Lua 5.2+ compatibility helpers, JIT switches and the LuaState and LuaConverter wrappers with callbacks, sandboxing and time limits.",
 	"contributors": [
-		"MAJigsaw77"
+		"MAJigsaw77",
+		"Brenninho123"
 	],
 	"classPath": "source",
 	"dependencies": {

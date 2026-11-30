@@ -638,4 +638,16 @@ extern class LuaL
 	 */
 	@:native('luaL_openlibs')
 	static function openlibs(L:cpp.RawPointer<Lua_State>):Int;
+
+	/**
+	 * Returns the length of the value at the given index, like `luaL_len` from Lua 5.2.
+	 *
+	 * @param L The Lua state.
+	 * @param idx The stack index.
+	 * @return The length.
+	 */
+	static inline function len(L:cpp.RawPointer<Lua_State>, idx:Int):Int
+	{
+		return cast Lua.objlen(L, idx);
+	}
 }
