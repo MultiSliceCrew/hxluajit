@@ -58,4 +58,32 @@ lua.close();
 - Callbacks can return `new LuaMulti([a, b])` to return more than one value.
 - `memoryKB`, `collect`, `setJit` and `checkSyntax` are also available.
 
-`hxluajit.wrapper.LuaConverter` converts between Haxe and Lua values: arrays, anonymous structures, `StringMap`, `IntMap`, numbers, strings and booleans.
+`hxluajit.wrapper.LuaConverter` converts between Haxe and Lua values: arrays, anonymous structures, `StringMap`, `IntMap`, numbers, strings, booleans and functions.
+
+### Functions
+
+Lua functions reach Haxe as `hxluajit.wrapper.LuaFunction` references, and Haxe functions can be given to Lua:
+
+```haxe
+var onDone:LuaFunction = null;
+lua.addCallback('later', args -> onDone = args[0]);
+lua.doString('later(function(score) print("done", score) end)');
+onDone.call([1200]);
+onDone.release();
+
+lua.set('double', (x:Int) -> x * 2);
+lua.doString('print(double(21))');
+```
+
+- `call(args)` returns the first result and `callMulti(args)` returns all of them.
+- A reference keeps the Lua function alive until `release()` is called or the state is closed. `alive` tells if it can still be called. Set `LuaConverter.functionReferences = false` to get `null` instead.
+- References can be passed back to the same state, and turn into `nil` in other states.
+
+### More helpers
+
+- `callMulti(name, args)` returns every value a global function returns.
+- `getFunction(name)` returns a global function as a `LuaFunction`.
+- `setPath('game.player.score', 10)` and `getPath('game.player.score')` read and write nested tables, creating them when needed.
+- `addModule(name, value)` and `preload(name, code)` make modules available to `require`.
+- `onPrint` receives what scripts print.
+- Errors include a stack traceback with the file and line of every call. Set `traceback = false` to get only the message.

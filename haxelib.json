@@ -8,8 +8,8 @@
 		"haxe"
 	],
 	"description": "Haxe/hxcpp @:native bindings for LuaJIT.",
-	"version": "1.1.0",
-	"releasenote": "Lua 5.2+ compatibility helpers, JIT switches and the LuaState and LuaConverter wrappers with callbacks, sandboxing and time limits.",
+	"version": "1.2.0",
+	"releasenote": "Lua functions as LuaFunction references, Haxe functions in Lua, stack tracebacks, callMulti, nested paths, modules and onPrint.",
 	"contributors": [
 		"MAJigsaw77",
 		"Brenninho123"

@@ -9,6 +9,16 @@ class LuaConverter
 {
 	public static var maxDepth:Int = 16;
 
+	public static var functionReferences:Bool = true;
+
+	public static function stateIdOf(L:cpp.RawPointer<Lua_State>):Int
+	{
+		Lua.getfield(L, Lua.REGISTRYINDEX, LuaState.REGISTRY_KEY);
+		final id:Int = Lua.type(L, -1) == Lua.TNUMBER ? Std.int(Lua.tonumber(L, -1)) : 0;
+		Lua.pop(L, 1);
+		return id;
+	}
+
 	public static function toHaxe(L:cpp.RawPointer<Lua_State>, index:Int, depth:Int = 0):Dynamic
 	{
 		switch (Lua.type(L, index))
@@ -25,6 +35,14 @@ class LuaConverter
 				return value == null ? '' : value.toString();
 			case type if (type == Lua.TTABLE):
 				return depth >= maxDepth ? null : tableToHaxe(L, Lua.absindex(L, index), depth);
+			case type if (type == Lua.TFUNCTION):
+				if (!functionReferences)
+					return null;
+				final stateId:Int = stateIdOf(L);
+				if (stateId == 0)
+					return null;
+				Lua.pushvalue(L, index);
+				return new LuaFunction(stateId, LuaL.ref(L, Lua.REGISTRYINDEX));
 			default:
 				return null;
 		}
@@ -105,6 +123,26 @@ class LuaConverter
 		if (Std.isOfType(value, String))
 		{
 			Lua.pushstring(L, (value : String));
+			return;
+		}
+
+		if (Std.isOfType(value, LuaFunction))
+		{
+			final reference:LuaFunction = value;
+			if (reference.stateId == stateIdOf(L))
+				reference.push(L);
+			else
+				Lua.pushnil(L);
+			return;
+		}
+
+		if (Reflect.isFunction(value))
+		{
+			final owner:Null<LuaState> = LuaState.byId(stateIdOf(L));
+			if (owner == null)
+				Lua.pushnil(L);
+			else
+				@:privateAccess owner.pushHaxeFunction(L, args -> Reflect.callMethod(null, value, args));
 			return;
 		}
 

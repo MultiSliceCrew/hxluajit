@@ -12,6 +12,15 @@ static int __hxluajit_dispatch(lua_State *L)
 	return ::hxluajit::wrapper::LuaState_obj::dispatch(::cpp::Pointer< lua_State >(L));
 }
 
+static int __hxluajit_traceback(lua_State *L)
+{
+	const char *message = lua_tostring(L, 1);
+	if (message == NULL)
+		message = "(error object is not a string)";
+	luaL_traceback(L, L, message, 1);
+	return 1;
+}
+
 static void __hxluajit_hook(lua_State *L, lua_Debug *ar)
 {
 	if (::hxluajit::wrapper::LuaState_obj::timedOut())
@@ -28,7 +37,18 @@ class LuaState
 		+ 'local open = io.open; io.open = function(path, mode) mode = mode or "r"; '
 		+ 'if string.find(mode, "[wa+]") then return nil, "writing files is not allowed" end; return open(path, mode) end; io.output = nil';
 
+	public static inline final REGISTRY_KEY:String = '__hxluajit_id';
+
 	static final states:Map<Int, LuaState> = [];
+
+	public static function byId(id:Int):Null<LuaState>
+	{
+		return states.get(id);
+	}
+
+	public var traceback:Bool = true;
+
+	public var onPrint:Null<String->Void> = null;
 
 	static var nextId:Int = 1;
 
@@ -63,8 +83,19 @@ class LuaState
 		id = nextId++;
 		states.set(id, this);
 		L = LuaL.newstate();
+		Lua.pushnumber(L, id);
+		Lua.setfield(L, Lua.REGISTRYINDEX, REGISTRY_KEY);
 		if (openLibraries)
 			LuaL.openlibs(L);
+		addCallback('print', function(args:Array<Dynamic>):Dynamic
+		{
+			final text:String = [for (arg in args) Std.string(arg)].join('\t');
+			if (onPrint != null)
+				onPrint(text);
+			else
+				Sys.println(text);
+			return null;
+		});
 		if (sandboxed)
 			doString(SANDBOX, 'sandbox');
 	}
@@ -201,10 +232,152 @@ class LuaState
 		}
 		else
 			callbacks[index] = callback;
-		Lua.pushnumber(L, index);
-		Lua.pushnumber(L, id);
-		untyped __cpp__('lua_pushcclosure({0}, __hxluajit_dispatch, 2)', L);
+		pushClosure(L, index);
 		Lua.setglobal(L, name);
+	}
+
+	function pushClosure(state:cpp.RawPointer<Lua_State>, index:Int):Void
+	{
+		Lua.pushnumber(state, index);
+		Lua.pushnumber(state, id);
+		untyped __cpp__('lua_pushcclosure({0}, __hxluajit_dispatch, 2)', state);
+	}
+
+	function pushHaxeFunction(state:cpp.RawPointer<Lua_State>, callback:Array<Dynamic>->Dynamic):Void
+	{
+		final index:Int = callbacks.length;
+		callbacks.push(callback);
+		pushClosure(state, index);
+	}
+
+	public function callMulti(name:String, ?args:Array<Dynamic>):Array<Dynamic>
+	{
+		if (closed)
+			return [];
+		final base:Int = Lua.gettop(L);
+		Lua.getglobal(L, name);
+		if (Lua.type(L, -1) != Lua.TFUNCTION)
+		{
+			Lua.settop(L, base);
+			return [];
+		}
+		final list:Array<Dynamic> = args ?? [];
+		for (arg in list)
+			LuaConverter.push(L, arg);
+		if (!protectedCall(list.length, Lua.MULTRET))
+			return [];
+		final top:Int = Lua.gettop(L);
+		final values:Array<Dynamic> = [for (i in base + 1...top + 1) LuaConverter.toHaxe(L, i)];
+		Lua.settop(L, base);
+		return values;
+	}
+
+	public function getFunction(name:String):Null<LuaFunction>
+	{
+		final value:Dynamic = get(name);
+		return Std.isOfType(value, LuaFunction) ? value : null;
+	}
+
+	public function setPath(path:String, value:Dynamic):Void
+	{
+		if (closed)
+			return;
+		final parts:Array<String> = path.split('.');
+		if (parts.length == 1)
+		{
+			set(path, value);
+			return;
+		}
+		final base:Int = Lua.gettop(L);
+		Lua.getglobal(L, parts[0]);
+		if (Lua.type(L, -1) != Lua.TTABLE)
+		{
+			Lua.pop(L, 1);
+			Lua.newtable(L);
+			Lua.pushvalue(L, -1);
+			Lua.setglobal(L, parts[0]);
+		}
+		for (i in 1...parts.length - 1)
+		{
+			Lua.getfield(L, -1, parts[i]);
+			if (Lua.type(L, -1) != Lua.TTABLE)
+			{
+				Lua.pop(L, 1);
+				Lua.newtable(L);
+				Lua.pushvalue(L, -1);
+				Lua.setfield(L, -3, parts[i]);
+			}
+		}
+		LuaConverter.push(L, value);
+		Lua.setfield(L, -2, parts[parts.length - 1]);
+		Lua.settop(L, base);
+	}
+
+	public function getPath(path:String):Dynamic
+	{
+		if (closed)
+			return null;
+		final parts:Array<String> = path.split('.');
+		final base:Int = Lua.gettop(L);
+		Lua.getglobal(L, parts[0]);
+		for (i in 1...parts.length)
+		{
+			if (Lua.type(L, -1) != Lua.TTABLE)
+			{
+				Lua.settop(L, base);
+				return null;
+			}
+			Lua.getfield(L, -1, parts[i]);
+		}
+		final value:Dynamic = LuaConverter.toHaxe(L, -1);
+		Lua.settop(L, base);
+		return value;
+	}
+
+	public function addModule(name:String, value:Dynamic):Void
+	{
+		if (closed)
+			return;
+		final base:Int = Lua.gettop(L);
+		Lua.getglobal(L, 'package');
+		if (Lua.type(L, -1) == Lua.TTABLE)
+		{
+			Lua.getfield(L, -1, 'loaded');
+			if (Lua.type(L, -1) == Lua.TTABLE)
+			{
+				LuaConverter.push(L, value);
+				Lua.setfield(L, -2, name);
+			}
+		}
+		Lua.settop(L, base);
+	}
+
+	public function preload(name:String, code:String):Bool
+	{
+		if (closed)
+			return false;
+		final base:Int = Lua.gettop(L);
+		Lua.getglobal(L, 'package');
+		if (Lua.type(L, -1) != Lua.TTABLE)
+		{
+			Lua.settop(L, base);
+			return false;
+		}
+		Lua.getfield(L, -1, 'preload');
+		if (Lua.type(L, -1) != Lua.TTABLE)
+		{
+			Lua.settop(L, base);
+			return false;
+		}
+		if (LuaL.loadbuffer(L, code, haxe.io.Bytes.ofString(code).length, '=' + name) != Lua.OK)
+		{
+			report(popString());
+			Lua.settop(L, base);
+			return false;
+		}
+		Lua.setfield(L, -2, name);
+		Lua.settop(L, base);
+		return true;
 	}
 
 	public function removeCallback(name:String):Void
@@ -268,7 +441,16 @@ class LuaState
 			deadline = haxe.Timer.stamp() + timeLimit;
 			untyped __cpp__('lua_sethook({0}, __hxluajit_hook, LUA_MASKCOUNT, 10000)', L);
 		}
-		final status:Int = Lua.pcall(L, argCount, resultCount, 0);
+		var handler:Int = 0;
+		if (traceback)
+		{
+			handler = Lua.gettop(L) - argCount;
+			untyped __cpp__('lua_pushcfunction({0}, __hxluajit_traceback)', L);
+			Lua.insert(L, handler);
+		}
+		final status:Int = Lua.pcall(L, argCount, resultCount, handler);
+		if (handler != 0)
+			Lua.remove(L, handler);
 		if (timeLimit > 0)
 		{
 			untyped __cpp__('lua_sethook({0}, NULL, 0, 0)', L);
