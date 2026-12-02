@@ -95,9 +95,9 @@ static void __hxluajit_object_push_method(lua_State *L, int id, const char *name
 @:unreflective
 class LuaObject
 {
-	public static var pushHandler:Null<(cpp.RawPointer<Lua_State>, Dynamic) -> Void> = null;
+	public static var pushHandler:Null<(cpp.Pointer<Lua_State>, Dynamic) -> Void> = null;
 
-	public static var readHandler:Null<(cpp.RawPointer<Lua_State>, Int) -> Dynamic> = null;
+	public static var readHandler:Null<(cpp.Pointer<Lua_State>, Int) -> Dynamic> = null;
 
 	public static var onError:Null<String->Void> = null;
 
@@ -186,7 +186,7 @@ class LuaObject
 			return;
 		}
 		if (pushHandler != null)
-			pushHandler(L, value);
+			pushHandler(cpp.Pointer.fromRaw(L), value);
 		else
 			LuaConverter.push(L, value);
 	}
@@ -196,7 +196,7 @@ class LuaObject
 		final id:Int = idAt(L, index);
 		if (id >= 0)
 			return objects.get(id);
-		return readHandler != null ? readHandler(L, index) : LuaConverter.toHaxe(L, index);
+		return readHandler != null ? readHandler(cpp.Pointer.fromRaw(L), index) : LuaConverter.toHaxe(L, index);
 	}
 
 	static function fail(message:String):Int
