@@ -11,6 +11,8 @@ class LuaConverter
 
 	public static var functionReferences:Bool = true;
 
+	public static var objectProxies:Bool = false;
+
 	public static function stateIdOf(L:cpp.RawPointer<Lua_State>):Int
 	{
 		Lua.getfield(L, Lua.REGISTRYINDEX, LuaState.REGISTRY_KEY);
@@ -43,6 +45,8 @@ class LuaConverter
 					return null;
 				Lua.pushvalue(L, index);
 				return new LuaFunction(stateId, LuaL.ref(L, Lua.REGISTRYINDEX));
+			case type if (type == Lua.TUSERDATA):
+				return LuaObject.toHaxe(L, index);
 			default:
 				return null;
 		}
@@ -191,6 +195,18 @@ class LuaConverter
 				push(L, Reflect.field(value, field), depth + 1);
 				Lua.setfield(L, -2, field);
 			}
+			return;
+		}
+
+		if (Std.isOfType(value, LuaObject.LuaObjectRef))
+		{
+			LuaObject.push(L, (cast value : LuaObject.LuaObjectRef).object);
+			return;
+		}
+
+		if (objectProxies && LuaObject.shouldProxy(value))
+		{
+			LuaObject.push(L, value);
 			return;
 		}
 
