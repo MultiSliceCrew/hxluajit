@@ -5,6 +5,7 @@ import hxluajit.Lua;
 import hxluajit.LuaL;
 import hxluajit.Types;
 
+@:unreflective
 class LuaFunction
 {
 	public final stateId:Int;
@@ -44,7 +45,7 @@ class LuaFunction
 		final owner:Null<LuaState> = LuaState.byId(stateId);
 		if (owner == null || owner.closed || released)
 			return [];
-		final L:cpp.RawPointer<Lua_State> = owner.pointer;
+		final L:cpp.RawPointer<Lua_State> = @:privateAccess owner.L;
 		final base:Int = Lua.gettop(L);
 		Lua.rawgeti(L, Lua.REGISTRYINDEX, ref);
 		final list:Array<Dynamic> = args ?? [];
@@ -59,14 +60,15 @@ class LuaFunction
 		return values;
 	}
 
-	public function push(L:cpp.RawPointer<Lua_State>):Void
+	public static function pushTo(fn:LuaFunction, ptr:cpp.Pointer<Lua_State>):Void
 	{
-		if (released || !alive)
+		final L:cpp.RawPointer<Lua_State> = ptr.raw;
+		if (fn.released || !fn.alive)
 		{
 			Lua.pushnil(L);
 			return;
 		}
-		Lua.rawgeti(L, Lua.REGISTRYINDEX, ref);
+		Lua.rawgeti(L, Lua.REGISTRYINDEX, fn.ref);
 	}
 
 	public function release():Void
@@ -75,7 +77,7 @@ class LuaFunction
 			return;
 		final owner:Null<LuaState> = LuaState.byId(stateId);
 		if (owner != null && !owner.closed)
-			LuaL.unref(owner.pointer, Lua.REGISTRYINDEX, ref);
+			LuaL.unref(@:privateAccess owner.L, Lua.REGISTRYINDEX, ref);
 		ref = LuaL.NOREF;
 	}
 

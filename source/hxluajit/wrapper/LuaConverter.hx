@@ -5,6 +5,7 @@ import hxluajit.Lua;
 import hxluajit.LuaL;
 import hxluajit.Types;
 
+@:unreflective
 class LuaConverter
 {
 	public static var maxDepth:Int = 16;
@@ -134,7 +135,7 @@ class LuaConverter
 		{
 			final reference:LuaFunction = value;
 			if (reference.stateId == stateIdOf(L))
-				reference.push(L);
+				LuaFunction.pushTo(reference, cpp.Pointer.fromRaw(L));
 			else
 				Lua.pushnil(L);
 			return;
@@ -146,7 +147,7 @@ class LuaConverter
 			if (owner == null)
 				Lua.pushnil(L);
 			else
-				@:privateAccess owner.pushHaxeFunction(L, args -> Reflect.callMethod(null, value, args));
+				@:privateAccess LuaState.pushHaxeFunction(owner, cpp.Pointer.fromRaw(L), args -> Reflect.callMethod(null, value, args));
 			return;
 		}
 

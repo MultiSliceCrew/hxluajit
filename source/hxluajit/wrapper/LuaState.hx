@@ -27,6 +27,7 @@ static void __hxluajit_hook(lua_State *L, lua_Debug *ar)
 		luaL_error(L, "the script ran for too long");
 }
 ')
+@:unreflective
 class LuaState
 {
 	public static final SANDBOX:String = 'os.execute = nil; os.remove = nil; os.rename = nil; os.exit = nil; os.tmpname = nil; io.popen = nil; '
@@ -138,11 +139,11 @@ class LuaState
 		return 1;
 	}
 
-	public var pointer(get, never):Null<cpp.RawPointer<Lua_State>>;
+	public var pointer(get, never):Null<cpp.Pointer<Lua_State>>;
 
-	inline function get_pointer():Null<cpp.RawPointer<Lua_State>>
+	function get_pointer():Null<cpp.Pointer<Lua_State>>
 	{
-		return L;
+		return L == null ? null : cpp.Pointer.fromRaw(L);
 	}
 
 	public function doString(code:String, ?chunkName:String):Bool
@@ -237,22 +238,23 @@ class LuaState
 		}
 		else
 			callbacks[index] = callback;
-		pushClosure(L, index);
+		pushClosure(cpp.Pointer.fromRaw(L), index, id);
 		Lua.setglobal(L, name);
 	}
 
-	function pushClosure(state:cpp.RawPointer<Lua_State>, index:Int):Void
+	static function pushClosure(ptr:cpp.Pointer<Lua_State>, index:Int, owner:Int):Void
 	{
+		final state:cpp.RawPointer<Lua_State> = ptr.raw;
 		Lua.pushnumber(state, index);
-		Lua.pushnumber(state, id);
+		Lua.pushnumber(state, owner);
 		untyped __cpp__('lua_pushcclosure({0}, __hxluajit_dispatch, 2)', state);
 	}
 
-	function pushHaxeFunction(state:cpp.RawPointer<Lua_State>, callback:Array<Dynamic>->Dynamic):Void
+	static function pushHaxeFunction(owner:LuaState, ptr:cpp.Pointer<Lua_State>, callback:Array<Dynamic>->Dynamic):Void
 	{
-		final index:Int = callbacks.length;
-		callbacks.push(callback);
-		pushClosure(state, index);
+		final index:Int = owner.callbacks.length;
+		owner.callbacks.push(callback);
+		pushClosure(ptr, index, owner.id);
 	}
 
 	public function callMulti(name:String, ?args:Array<Dynamic>):Array<Dynamic>

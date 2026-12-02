@@ -92,6 +92,7 @@ static void __hxluajit_object_push_method(lua_State *L, int id, const char *name
 	lua_pushcclosure(L, __hxluajit_object_method, 2);
 }
 ')
+@:unreflective
 class LuaObject
 {
 	public static var pushHandler:Null<(cpp.RawPointer<Lua_State>, Dynamic) -> Void> = null;
