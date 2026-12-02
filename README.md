@@ -87,3 +87,21 @@ lua.doString('print(double(21))');
 - `addModule(name, value)` and `preload(name, code)` make modules available to `require`.
 - `onPrint` receives what scripts print.
 - Errors include a stack traceback with the file and line of every call. Set `traceback = false` to get only the message.
+
+### Haxe objects in Lua
+
+`LuaObject` lets scripts use live Haxe objects. Reading and writing fields, calling methods and indexing arrays all go straight to the Haxe object.
+
+```haxe
+lua.setObject('player', player);
+lua.doString("player.x = 100; player:jump(2); print(player.items[1], #player.items)");
+```
+
+- `LuaObject.wrap(object)` marks a value to be sent as an object, from callbacks or `set`.
+- Fields that hold other objects or arrays are sent as objects too.
+- Objects passed back to Haxe come back as the original object.
+- Methods work with both `obj:method()` and `obj.method(obj)`.
+- `tostring`, `==`, `#` and calling function objects are supported.
+- `canRead`, `canWrite` and `blockedFields` limit what scripts can touch, and `onError` receives errors.
+- Set `LuaConverter.objectProxies = true` to send every class instance as an object.
+- `pushHandler` and `readHandler` let projects with their own value converter use the same objects.

@@ -179,6 +179,11 @@ class LuaState
 		Lua.setglobal(L, name);
 	}
 
+	public function setObject(name:String, object:Dynamic):Void
+	{
+		setPath(name, LuaObject.wrap(object));
+	}
+
 	public function get(name:String):Dynamic
 	{
 		if (closed)
