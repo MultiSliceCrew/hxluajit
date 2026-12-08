@@ -105,3 +105,34 @@ lua.doString("player.x = 100; player:jump(2); print(player.items[1], #player.ite
 - `canRead`, `canWrite` and `blockedFields` limit what scripts can touch, and `onError` receives errors.
 - Set `LuaConverter.objectProxies = true` to send every class instance as an object.
 - `pushHandler` and `readHandler` let projects with their own value converter use the same objects.
+
+### Coroutines and waiting
+
+`LuaCoroutine` runs a Lua function as a coroutine: `resume(args)` returns the yielded or returned values, and `status` is `SUSPENDED`, `RUNNING`, `DEAD` or `FAILED`.
+
+`LuaScheduler` drives coroutines from your update loop, so scripts can wait without blocking the game:
+
+```lua
+function cutscene()
+	playAnim("dad", "hey")
+	wait(1.5)
+	waitFrames(2)
+	local value = waitSignal("dialogueDone")
+	waitUntil(function() return songPosition > 12000 end)
+end
+
+startCoroutine(function() wait(0.5) print("half a second later") end)
+```
+
+```haxe
+var scheduler = new LuaScheduler(lua);
+scheduler.startGlobal("cutscene");
+scheduler.update(elapsed);
+scheduler.emit("dialogueDone", [true]);
+```
+
+It also has `stop`, `stopTag`, `setPaused`, `isRunning`, `clear`, `timeScale` and the Lua functions `stopCoroutine(id)` and `emitSignal(name, ...)`.
+
+### Script groups
+
+`LuaScriptGroup` keeps many scripts together: `loadFile`, `loadString`, `set` and `addCallback` for every script (also the ones added later), `call` to call a function in all of them, `callUntil` to stop at a value like `"stop"`, `any`, `find` by name, `memoryKB`, `collect` and `closeAll`.
