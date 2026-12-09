@@ -8,8 +8,8 @@
 		"haxe"
 	],
 	"description": "Haxe/hxcpp @:native bindings for LuaJIT.",
-	"version": "1.4.0",
-	"releasenote": "LuaCoroutine, LuaScheduler with wait, waitFrames, waitUntil and waitSignal for scripts, and LuaScriptGroup to call many scripts at once.",
+	"version": "1.5.0",
+	"releasenote": "Script events and hot reloading",
 	"contributors": [
 		"MAJigsaw77",
 		"Brenninho123"
