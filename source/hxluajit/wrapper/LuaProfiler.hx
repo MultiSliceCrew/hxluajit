@@ -113,10 +113,10 @@ class LuaProfiler
 	/**
 	 * Starts timing a raw `lua_State`. Call `stop` before the state is closed.
 	 */
-	public static function attach(L:cpp.RawPointer<Lua_State>, label:String):LuaProfiler
+	public static function attach(L:cpp.Pointer<Lua_State>, label:String):LuaProfiler
 	{
 		final profiler:LuaProfiler = new LuaProfiler(null, label);
-		profiler.raw = L;
+		profiler.raw = L.raw;
 		profiler.begin();
 		return profiler;
 	}
@@ -134,18 +134,19 @@ class LuaProfiler
 		return [for (profiler in active) profiler];
 	}
 
-	function pointer():Null<cpp.RawPointer<Lua_State>>
+	function pointer():Null<cpp.Pointer<Lua_State>>
 	{
 		if (state != null)
-			return state.closed ? null : state.pointer.raw;
-		return raw;
+			return state.closed ? null : state.pointer;
+		return raw == null ? null : cpp.Pointer.fromRaw(raw);
 	}
 
 	public function begin():Void
 	{
-		final L:Null<cpp.RawPointer<Lua_State>> = pointer();
-		if (running || L == null)
+		final ptr:Null<cpp.Pointer<Lua_State>> = pointer();
+		if (running || ptr == null)
 			return;
+		final L:cpp.RawPointer<Lua_State> = ptr.raw;
 		running = true;
 		startedAt = haxe.Timer.stamp();
 		active.set(id, this);
@@ -170,9 +171,10 @@ class LuaProfiler
 		running = false;
 		stoppedAt = haxe.Timer.stamp();
 		active.remove(id);
-		final L:Null<cpp.RawPointer<Lua_State>> = pointer();
-		if (L != null)
+		final ptr:Null<cpp.Pointer<Lua_State>> = pointer();
+		if (ptr != null)
 		{
+			final L:cpp.RawPointer<Lua_State> = ptr.raw;
 			Lua.pushnil(L);
 			Lua.setfield(L, Lua.REGISTRYINDEX, REGISTRY_KEY);
 			if (state != null)

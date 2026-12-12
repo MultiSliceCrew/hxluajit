@@ -154,4 +154,4 @@ profiler.stop();
 trace(profiler.report(10));
 ```
 
-`LuaProfiler.attach(rawState, label)` does the same for a raw `lua_State`. While profiling, the JIT is off and `timeLimit` is checked on each function call instead of every 10000 instructions. It also has `entries(sortBySelf)`, `reset`, `elapsed`, `of(state)` and `list()`.
+`LuaProfiler.attach(cpp.Pointer.fromRaw(rawState), label)` does the same for a raw `lua_State`. While profiling, the JIT is off and `timeLimit` is checked on each function call instead of every 10000 instructions. It also has `entries(sortBySelf)`, `reset`, `elapsed`, `of(state)` and `list()`.
