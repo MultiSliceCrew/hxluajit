@@ -136,3 +136,22 @@ It also has `stop`, `stopTag`, `setPaused`, `isRunning`, `clear`, `timeScale` an
 ### Script groups
 
 `LuaScriptGroup` keeps many scripts together: `loadFile`, `loadString`, `set` and `addCallback` for every script (also the ones added later), `call` to call a function in all of them, `callUntil` to stop at a value like `"stop"`, `any`, `find` by name, `memoryKB`, `collect` and `closeAll`.
+
+### Eval and inspecting values
+
+`lua.eval(code)` runs a line of Lua and returns every value it returns. Expressions work without `return`, so `lua.eval("health * 2")` and `lua.eval("x = 5")` both work. It returns null on errors, with the message in `lastError`.
+
+`LuaInspect.format(value)` and `LuaInspect.formatAll(values)` turn values from Lua into readable Lua-like text (`{ a = 1, b = { 2, 3 } }`), which is handy for consoles and logs.
+
+### Profiling
+
+`LuaProfiler` times every Lua function a state calls, with call counts, total time (recursion counted once) and self time:
+
+```haxe
+var profiler = LuaProfiler.start(lua);
+lua.call("onUpdate", [elapsed]);
+profiler.stop();
+trace(profiler.report(10));
+```
+
+`LuaProfiler.attach(rawState, label)` does the same for a raw `lua_State`. While profiling, the JIT is off and `timeLimit` is checked on each function call instead of every 10000 instructions. It also has `entries(sortBySelf)`, `reset`, `elapsed`, `of(state)` and `list()`.

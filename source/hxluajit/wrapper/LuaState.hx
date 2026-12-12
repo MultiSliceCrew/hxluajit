@@ -23,8 +23,24 @@ static int __hxluajit_traceback(lua_State *L)
 
 static void __hxluajit_hook(lua_State *L, lua_Debug *ar)
 {
-	if (::hxluajit::wrapper::LuaState_obj::timedOut())
+	if (ar->event == LUA_HOOKCOUNT)
+	{
+		if (::hxluajit::wrapper::LuaState_obj::timedOut())
+			luaL_error(L, "the script ran for too long");
+		return;
+	}
+	int ret = ar->event == LUA_HOOKRET;
+#ifdef LUA_HOOKTAILRET
+	if (ar->event == LUA_HOOKTAILRET)
+		ret = 1;
+#endif
+	if (ar->event != LUA_HOOKCALL && !ret)
+		return;
+	if (ar->event == LUA_HOOKCALL && ::hxluajit::wrapper::LuaState_obj::timedOut())
 		luaL_error(L, "the script ran for too long");
+	if (lua_getinfo(L, ret ? "S" : "Sn", ar) == 0)
+		return;
+	::hxluajit::wrapper::LuaProfiler_obj::hook(::cpp::Pointer< lua_State >(L), !ret, ::String(ar->short_src), ar->linedefined, ::String(!ret && ar->name != NULL ? ar->name : ""));
 }
 ')
 @:unreflective
@@ -72,6 +88,55 @@ class LuaState
 	}
 
 	public var onError:Null<String->Void> = null;
+
+	/**
+	 * Whether function calls are being timed by a `LuaProfiler`.
+	 */
+	public var profiling(default, null):Bool = false;
+
+	@:allow(hxluajit.wrapper.LuaProfiler)
+	function setProfiling(enabled:Bool):Void
+	{
+		profiling = enabled;
+		if (closed)
+			return;
+		if (enabled)
+			untyped __cpp__('lua_sethook({0}, __hxluajit_hook, LUA_MASKCALL | LUA_MASKRET, 0)', L);
+		else
+			untyped __cpp__('lua_sethook({0}, NULL, 0, 0)', L);
+	}
+
+	/**
+	 * Runs Lua code and returns everything it returns. An expression like `x + 1` is tried as `return x + 1` first.
+	 * Returns null when it fails, with the error in `lastError`.
+	 */
+	public function eval(code:String, ?chunkName:String):Null<Array<Dynamic>>
+	{
+		if (closed)
+			return null;
+		final name:String = '=' + (chunkName ?? 'eval');
+		final base:Int = Lua.gettop(L);
+		final expression:String = 'return ' + code;
+		if (LuaL.loadbuffer(L, expression, haxe.io.Bytes.ofString(expression).length, name) != Lua.OK)
+		{
+			Lua.settop(L, base);
+			if (LuaL.loadbuffer(L, code, haxe.io.Bytes.ofString(code).length, name) != Lua.OK)
+			{
+				report(popString());
+				Lua.settop(L, base);
+				return null;
+			}
+		}
+		if (!protectedCall(0, Lua.MULTRET))
+		{
+			Lua.settop(L, base);
+			return null;
+		}
+		final top:Int = Lua.gettop(L);
+		final values:Array<Dynamic> = [for (i in base + 1...top + 1) LuaConverter.toHaxe(L, i)];
+		Lua.settop(L, base);
+		return values;
+	}
 
 	var L:Null<cpp.RawPointer<Lua_State>>;
 
@@ -434,6 +499,7 @@ class LuaState
 			return;
 		closed = true;
 		states.remove(id);
+		LuaProfiler.forget(id);
 		final state = L;
 		L = null;
 		if (state != null)
@@ -446,7 +512,8 @@ class LuaState
 		if (timeLimit > 0)
 		{
 			deadline = haxe.Timer.stamp() + timeLimit;
-			untyped __cpp__('lua_sethook({0}, __hxluajit_hook, LUA_MASKCOUNT, 10000)', L);
+			if (!profiling)
+				untyped __cpp__('lua_sethook({0}, __hxluajit_hook, LUA_MASKCOUNT, 10000)', L);
 		}
 		var handler:Int = 0;
 		if (traceback)
@@ -455,12 +522,19 @@ class LuaState
 			untyped __cpp__('lua_pushcfunction({0}, __hxluajit_traceback)', L);
 			Lua.insert(L, handler);
 		}
+		final profiler:Null<LuaProfiler> = profiling ? LuaProfiler.of(this) : null;
+		final frames:Int = profiler != null ? profiler.depthOfStack() : 0;
 		final status:Int = Lua.pcall(L, argCount, resultCount, handler);
+		if (status != Lua.OK && profiler != null)
+			profiler.unwind(frames);
 		if (handler != 0)
 			Lua.remove(L, handler);
 		if (timeLimit > 0)
 		{
-			untyped __cpp__('lua_sethook({0}, NULL, 0, 0)', L);
+			if (profiling)
+				untyped __cpp__('lua_sethook({0}, __hxluajit_hook, LUA_MASKCALL | LUA_MASKRET, 0)', L);
+			else
+				untyped __cpp__('lua_sethook({0}, NULL, 0, 0)', L);
 			deadline = previous;
 		}
 		if (status != Lua.OK)

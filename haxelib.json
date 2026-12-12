@@ -8,8 +8,8 @@
 		"haxe"
 	],
 	"description": "Haxe/hxcpp @:native bindings for LuaJIT.",
-	"version": "1.5.0",
-	"releasenote": "Script events and hot reloading",
+	"version": "1.6.0",
+	"releasenote": "Eval, value inspection and a function profiler",
 	"contributors": [
 		"MAJigsaw77",
 		"Brenninho123"
