@@ -155,3 +155,13 @@ trace(profiler.report(10));
 ```
 
 `LuaProfiler.attach(cpp.Pointer.fromRaw(rawState), label)` does the same for a raw `lua_State`. While profiling, the JIT is off and `timeLimit` is checked on each function call instead of every 10000 instructions. It also has `entries(sortBySelf)`, `reset`, `elapsed`, `of(state)` and `list()`.
+
+### More in 1.7.0
+
+- `LuaJson.install(state)` adds `json.encode(value, pretty)` and `json.decode(text)`.
+- `setClass('Point', Point)` gives Lua a Haxe class: statics, `Point.new(x, y)` and `Point(x, y)`.
+- `addTypedCallback(name, ['number', '?string'], fn)` checks the arguments and reports errors such as `script.lua:3: bad argument #1 to 'scale' (number expected, got string)`. Every callback error now starts with the script line.
+- `memoryLimitKB` stops a call that keeps using more memory after a full collection, next to `timeLimit`.
+- `compile` turns code into LuaJIT bytecode, `doBytecode` runs it, and `doStringCached(code, name, folder)` keeps compiled scripts in a folder so they load faster next time. Keep that folder where mods can not write.
+- The sandbox now removes `string.dump` and refuses binary chunks in `load` and `loadstring`, since crafted bytecode can escape a sandbox.
+

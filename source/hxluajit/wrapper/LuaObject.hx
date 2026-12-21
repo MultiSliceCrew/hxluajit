@@ -242,6 +242,11 @@ class LuaObject
 			}
 			if (!allowed(object, key, false))
 				return 0;
+			if (key == 'new' && Std.isOfType(object, Class))
+			{
+				untyped __cpp__('__hxluajit_object_push_method({0}, {1}, {2}.utf8_str())', L, id, key);
+				return 1;
+			}
 			if (Std.isOfType(object, Array) && key == 'length')
 			{
 				Lua.pushinteger(L, (object : Array<Dynamic>).length);
@@ -303,6 +308,11 @@ class LuaObject
 		final args:Array<Dynamic> = [for (i in first...top + 1) readValue(L, i)];
 		try
 		{
+			if (name == 'new' && Std.isOfType(object, Class))
+			{
+				pushValue(L, Type.createInstance(object, args));
+				return 1;
+			}
 			final fn:Dynamic = Reflect.getProperty(object, name);
 			final result:Dynamic = Reflect.callMethod(object, fn, args);
 			pushValue(L, result);
@@ -318,10 +328,22 @@ class LuaObject
 	{
 		final L:cpp.RawPointer<Lua_State> = ptr.raw;
 		final object:Dynamic = objects.get(idAt(L, 1));
-		if (object == null || !Reflect.isFunction(object))
-			return fail('the object cannot be called');
 		final top:Int = Lua.gettop(L);
 		final args:Array<Dynamic> = [for (i in 2...top + 1) readValue(L, i)];
+		if (object != null && Std.isOfType(object, Class))
+		{
+			try
+			{
+				pushValue(L, Type.createInstance(object, args));
+				return 1;
+			}
+			catch (e:Dynamic)
+			{
+				return fail('cannot create ${Type.getClassName(object)}: $e');
+			}
+		}
+		if (object == null || !Reflect.isFunction(object))
+			return fail('the object cannot be called');
 		try
 		{
 			pushValue(L, Reflect.callMethod(null, object, args));

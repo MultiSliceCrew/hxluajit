@@ -7,6 +7,15 @@ import hxluajit.LuaL;
 import hxluajit.Types;
 
 @:cppFileCode('
+#include <string>
+#include <string.h>
+
+static int __hxluajit_writer(lua_State *L, const void *p, size_t size, void *data)
+{
+	((std::string *)data)->append((const char *)p, size);
+	return 0;
+}
+
 static int __hxluajit_dispatch(lua_State *L)
 {
 	return ::hxluajit::wrapper::LuaState_obj::dispatch(::cpp::Pointer< lua_State >(L));
@@ -27,6 +36,12 @@ static void __hxluajit_hook(lua_State *L, lua_Debug *ar)
 	{
 		if (::hxluajit::wrapper::LuaState_obj::timedOut())
 			luaL_error(L, "the script ran for too long");
+		if (::hxluajit::wrapper::LuaState_obj::overMemory(lua_gc(L, LUA_GCCOUNT, 0)))
+		{
+			lua_gc(L, LUA_GCCOLLECT, 0);
+			if (::hxluajit::wrapper::LuaState_obj::overMemory(lua_gc(L, LUA_GCCOUNT, 0)))
+				luaL_error(L, "the script used too much memory");
+		}
 		return;
 	}
 	int ret = ar->event == LUA_HOOKRET;
@@ -52,7 +67,14 @@ class LuaState
 		+ 'if package.searchers then package.searchers[3] = nil; package.searchers[4] = nil end; '
 		+ 'debug = nil; dofile = nil; loadfile = nil; ffi = nil; package.preload.ffi = nil; package.loaded.ffi = nil; '
 		+ 'local open = io.open; io.open = function(path, mode) mode = mode or "r"; '
-		+ 'if string.find(mode, "[wa+]") then return nil, "writing files is not allowed" end; return open(path, mode) end; io.output = nil';
+		+ 'if string.find(mode, "[wa+]") then return nil, "writing files is not allowed" end; return open(path, mode) end; io.output = nil; '
+		+ 'string.dump = nil; '
+		+ 'local rawLoad, rawLoadString = load, loadstring; '
+		+ 'local function checkText(text) if type(text) == "string" and string.byte(text, 1) == 27 then return nil, "binary chunks are not allowed" end return text end; '
+		+ 'load = function(chunk, name, ...) if type(chunk) == "function" then local parts = {}; while true do local piece = chunk(); '
+		+ 'if piece == nil or piece == "" then break end; parts[#parts + 1] = piece end; chunk = table.concat(parts) end; '
+		+ 'local text, problem = checkText(chunk); if not text then return nil, problem end; return rawLoadString(text, name) end; '
+		+ 'loadstring = function(text, name) local checked, problem = checkText(text); if not checked then return nil, problem end; return rawLoadString(text, name) end';
 
 	public static inline final REGISTRY_KEY:String = '__hxluajit_id';
 
@@ -83,8 +105,34 @@ class LuaState
 	{
 		timeLimit = value;
 		if (!closed)
-			setJit(value <= 0);
+			setJit(!limited());
 		return value;
+	}
+
+	/**
+	 * Stops calls once the script uses more than this many kilobytes, after one full collection.
+	 * `0` turns it off. Like `timeLimit`, it turns the JIT off while it is set.
+	 */
+	public var memoryLimitKB(default, set):Int = 0;
+
+	function set_memoryLimitKB(value:Int):Int
+	{
+		memoryLimitKB = value < 0 ? 0 : value;
+		if (!closed)
+			setJit(!limited());
+		return memoryLimitKB;
+	}
+
+	inline function limited():Bool
+	{
+		return timeLimit > 0 || memoryLimitKB > 0;
+	}
+
+	static var memoryCeiling:Int = 0;
+
+	public static function overMemory(kilobytes:Int):Bool
+	{
+		return memoryCeiling > 0 && kilobytes > memoryCeiling;
 	}
 
 	public var onError:Null<String->Void> = null;
@@ -188,7 +236,11 @@ class LuaState
 		}
 		catch (e:Dynamic)
 		{
-			owner.report(Std.string(e));
+			untyped __cpp__('luaL_where({0}, 1)', state);
+			final where:cpp.ConstCharStar = Lua.tostring(state, -1);
+			final location:String = where == null ? '' : where.toString();
+			Lua.pop(state, 1);
+			owner.report(location + Std.string(e));
 			return 0;
 		}
 		if (owner.closed)
@@ -248,6 +300,157 @@ class LuaState
 	public function setObject(name:String, object:Dynamic):Void
 	{
 		setPath(name, LuaObject.wrap(object));
+	}
+
+	/**
+	 * Gives Lua a Haxe class: its static fields and methods, `Name.new(...)` or `Name(...)` to make an instance,
+	 * and every instance works like an object from `setObject`.
+	 */
+	public function setClass(name:String, cls:Class<Dynamic>):Void
+	{
+		setObject(name, cls);
+	}
+
+	/**
+	 * Like `addCallback`, but checks the arguments first and reports an error that points at the script line,
+	 * such as `bad argument #2 to 'setScale' (number expected, got string)`. Types are Lua type names:
+	 * `number`, `integer`, `string`, `boolean`, `table`, `function`, `object` or `any`, with a `?` in front for optional ones.
+	 */
+	public function addTypedCallback(name:String, types:Array<String>, callback:Array<Dynamic>->Dynamic):Void
+	{
+		addCallback(name, function(args:Array<Dynamic>):Dynamic
+		{
+			for (i in 0...types.length)
+			{
+				var expected:String = types[i];
+				final optional:Bool = expected.charAt(0) == '?';
+				if (optional)
+					expected = expected.substr(1);
+				final value:Dynamic = i < args.length ? args[i] : null;
+				if (value == null)
+				{
+					if (optional || expected == 'any')
+						continue;
+					throw 'bad argument #${i + 1} to \'$name\' ($expected expected, got no value)';
+				}
+				final actual:String = typeName(value);
+				final matches:Bool = switch (expected)
+				{
+					case 'any': true;
+					case 'integer': actual == 'number' && Math.floor(value) == value;
+					case 'object': actual == 'object' || actual == 'table';
+					default: actual == expected;
+				}
+				if (!matches)
+					throw 'bad argument #${i + 1} to \'$name\' ($expected expected, got $actual)';
+			}
+			return callback(args);
+		});
+	}
+
+	static function typeName(value:Dynamic):String
+	{
+		if (value == null)
+			return 'nil';
+		if (Std.isOfType(value, Bool))
+			return 'boolean';
+		if (Std.isOfType(value, Int) || Std.isOfType(value, Float))
+			return 'number';
+		if (Std.isOfType(value, String))
+			return 'string';
+		if (Std.isOfType(value, LuaFunction) || Reflect.isFunction(value))
+			return 'function';
+		if (Std.isOfType(value, Array) || (Reflect.isObject(value) && Type.getClass(value) == null))
+			return 'table';
+		return 'object';
+	}
+
+	/**
+	 * Compiles `code` to LuaJIT bytecode without running it. Returns null on a syntax error, with the error in `lastError`.
+	 */
+	public function compile(code:String, ?chunkName:String):Null<haxe.io.Bytes>
+	{
+		if (closed)
+			return null;
+		if (LuaL.loadbuffer(L, code, haxe.io.Bytes.ofString(code).length, '=' + (chunkName ?? 'chunk')) != Lua.OK)
+		{
+			report(popString());
+			return null;
+		}
+		var size:Int = 0;
+		untyped __cpp__('std::string __dump; lua_dump({0}, __hxluajit_writer, &__dump); {1} = (int)__dump.size()', L, size);
+		final bytes:haxe.io.Bytes = haxe.io.Bytes.alloc(size);
+		final data = bytes.getData();
+		untyped __cpp__('if ({1} > 0) memcpy({0}->getBase(), __dump.data(), {1})', data, size);
+		Lua.pop(L, 1);
+		return bytes;
+	}
+
+	/**
+	 * Runs bytecode made by `compile`. Only run bytecode this game compiled itself: crafted bytecode can break out of
+	 * the sandbox, which is why sandboxed scripts can not load binary chunks.
+	 */
+	public function doBytecode(bytes:haxe.io.Bytes, ?chunkName:String):Bool
+	{
+		if (closed || bytes == null || bytes.length == 0)
+			return false;
+		final data = bytes.getData();
+		final name:String = '=' + (chunkName ?? 'chunk');
+		final status:Int = untyped __cpp__('luaL_loadbuffer({0}, (const char *){1}->getBase(), (size_t){2}, {3}.utf8_str())', L, data, bytes.length, name);
+		if (status != Lua.OK)
+		{
+			report(popString());
+			return false;
+		}
+		return protectedCall(0, 0);
+	}
+
+	/**
+	 * Runs `code` through a bytecode cache in `cacheFolder`, so the next launch skips parsing and compiling it.
+	 * The cache is keyed by the code, the chunk name and the LuaJIT build, and falls back to the source when a
+	 * cached file is missing or does not load. Keep `cacheFolder` somewhere scripts and mods can not write.
+	 */
+	public function doStringCached(code:String, ?chunkName:String, cacheFolder:String):Bool
+	{
+		#if sys
+		final key:String = haxe.crypto.Md5.encode(cacheKey() + '\n' + (chunkName ?? '') + '\n' + code);
+		final path:String = haxe.io.Path.join([cacheFolder, key + '.ljbc']);
+		if (sys.FileSystem.exists(path))
+		{
+			final cached:Null<haxe.io.Bytes> = try sys.io.File.getBytes(path) catch (_:Dynamic) null;
+			if (cached != null && cached.length > 0)
+			{
+				final data = cached.getData();
+				final name:String = '=' + (chunkName ?? 'chunk');
+				final status:Int = untyped __cpp__('luaL_loadbuffer({0}, (const char *){1}->getBase(), (size_t){2}, {3}.utf8_str())', L, data, cached.length, name);
+				if (status == Lua.OK)
+					return protectedCall(0, 0);
+				Lua.pop(L, 1);
+			}
+		}
+		final bytes:Null<haxe.io.Bytes> = compile(code, chunkName);
+		if (bytes == null)
+			return false;
+		try
+		{
+			if (!sys.FileSystem.exists(cacheFolder))
+				sys.FileSystem.createDirectory(cacheFolder);
+			sys.io.File.saveBytes(path + '.tmp', bytes);
+			if (sys.FileSystem.exists(path))
+				sys.FileSystem.deleteFile(path);
+			sys.FileSystem.rename(path + '.tmp', path);
+		}
+		catch (_:Dynamic) {}
+		return doBytecode(bytes, chunkName);
+		#else
+		return doString(code, chunkName);
+		#end
+	}
+
+	static function cacheKey():String
+	{
+		final version:cpp.ConstCharStar = untyped __cpp__('LUAJIT_VERSION');
+		return version.toString() + (untyped __cpp__('(int)sizeof(void *)') : Int);
 	}
 
 	public function get(name:String):Dynamic
@@ -509,9 +712,11 @@ class LuaState
 	function protectedCall(argCount:Int, resultCount:Int):Bool
 	{
 		final previous:Float = deadline;
-		if (timeLimit > 0)
+		final previousCeiling:Int = memoryCeiling;
+		if (limited())
 		{
-			deadline = haxe.Timer.stamp() + timeLimit;
+			deadline = timeLimit > 0 ? haxe.Timer.stamp() + timeLimit : -1;
+			memoryCeiling = memoryLimitKB;
 			if (!profiling)
 				untyped __cpp__('lua_sethook({0}, __hxluajit_hook, LUA_MASKCOUNT, 10000)', L);
 		}
@@ -529,13 +734,14 @@ class LuaState
 			profiler.unwind(frames);
 		if (handler != 0)
 			Lua.remove(L, handler);
-		if (timeLimit > 0)
+		if (limited())
 		{
 			if (profiling)
 				untyped __cpp__('lua_sethook({0}, __hxluajit_hook, LUA_MASKCALL | LUA_MASKRET, 0)', L);
 			else
 				untyped __cpp__('lua_sethook({0}, NULL, 0, 0)', L);
 			deadline = previous;
+			memoryCeiling = previousCeiling;
 		}
 		if (status != Lua.OK)
 		{
