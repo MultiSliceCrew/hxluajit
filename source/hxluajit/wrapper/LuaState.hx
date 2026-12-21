@@ -7,15 +7,6 @@ import hxluajit.LuaL;
 import hxluajit.Types;
 
 @:cppFileCode('
-#include <string>
-#include <string.h>
-
-static int __hxluajit_writer(lua_State *L, const void *p, size_t size, void *data)
-{
-	((std::string *)data)->append((const char *)p, size);
-	return 0;
-}
-
 static int __hxluajit_dispatch(lua_State *L)
 {
 	return ::hxluajit::wrapper::LuaState_obj::dispatch(::cpp::Pointer< lua_State >(L));
@@ -372,17 +363,10 @@ class LuaState
 	{
 		if (closed)
 			return null;
-		if (LuaL.loadbuffer(L, code, haxe.io.Bytes.ofString(code).length, '=' + (chunkName ?? 'chunk')) != Lua.OK)
-		{
-			report(popString());
-			return null;
-		}
-		var size:Int = 0;
-		untyped __cpp__('std::string __dump; lua_dump({0}, __hxluajit_writer, &__dump); {1} = (int)__dump.size()', L, size);
-		final bytes:haxe.io.Bytes = haxe.io.Bytes.alloc(size);
-		final data = bytes.getData();
-		untyped __cpp__('if ({1} > 0) memcpy({0}->getBase(), __dump.data(), {1})', data, size);
-		Lua.pop(L, 1);
+		final error:Array<String> = [];
+		final bytes:Null<haxe.io.Bytes> = LuaBytecode.compile(L, code, '=' + (chunkName ?? 'chunk'), error);
+		if (bytes == null)
+			report(error[0] ?? 'could not compile');
 		return bytes;
 	}
 
@@ -394,10 +378,7 @@ class LuaState
 	{
 		if (closed || bytes == null || bytes.length == 0)
 			return false;
-		final data = bytes.getData();
-		final name:String = '=' + (chunkName ?? 'chunk');
-		final status:Int = untyped __cpp__('luaL_loadbuffer({0}, (const char *){1}->getBase(), (size_t){2}, {3}.utf8_str())', L, data, bytes.length, name);
-		if (status != Lua.OK)
+		if (LuaBytecode.load(L, bytes, '=' + (chunkName ?? 'chunk')) != Lua.OK)
 		{
 			report(popString());
 			return false;
@@ -407,50 +388,18 @@ class LuaState
 
 	/**
 	 * Runs `code` through a bytecode cache in `cacheFolder`, so the next launch skips parsing and compiling it.
-	 * The cache is keyed by the code, the chunk name and the LuaJIT build, and falls back to the source when a
-	 * cached file is missing or does not load. Keep `cacheFolder` somewhere scripts and mods can not write.
+	 * Keep `cacheFolder` somewhere scripts and mods can not write.
 	 */
 	public function doStringCached(code:String, ?chunkName:String, cacheFolder:String):Bool
 	{
-		#if sys
-		final key:String = haxe.crypto.Md5.encode(cacheKey() + '\n' + (chunkName ?? '') + '\n' + code);
-		final path:String = haxe.io.Path.join([cacheFolder, key + '.ljbc']);
-		if (sys.FileSystem.exists(path))
-		{
-			final cached:Null<haxe.io.Bytes> = try sys.io.File.getBytes(path) catch (_:Dynamic) null;
-			if (cached != null && cached.length > 0)
-			{
-				final data = cached.getData();
-				final name:String = '=' + (chunkName ?? 'chunk');
-				final status:Int = untyped __cpp__('luaL_loadbuffer({0}, (const char *){1}->getBase(), (size_t){2}, {3}.utf8_str())', L, data, cached.length, name);
-				if (status == Lua.OK)
-					return protectedCall(0, 0);
-				Lua.pop(L, 1);
-			}
-		}
-		final bytes:Null<haxe.io.Bytes> = compile(code, chunkName);
-		if (bytes == null)
+		if (closed)
 			return false;
-		try
+		if (LuaBytecode.loadCached(L, code, '=' + (chunkName ?? 'chunk'), cacheFolder) != Lua.OK)
 		{
-			if (!sys.FileSystem.exists(cacheFolder))
-				sys.FileSystem.createDirectory(cacheFolder);
-			sys.io.File.saveBytes(path + '.tmp', bytes);
-			if (sys.FileSystem.exists(path))
-				sys.FileSystem.deleteFile(path);
-			sys.FileSystem.rename(path + '.tmp', path);
+			report(popString());
+			return false;
 		}
-		catch (_:Dynamic) {}
-		return doBytecode(bytes, chunkName);
-		#else
-		return doString(code, chunkName);
-		#end
-	}
-
-	static function cacheKey():String
-	{
-		final version:cpp.ConstCharStar = untyped __cpp__('LUAJIT_VERSION');
-		return version.toString() + (untyped __cpp__('(int)sizeof(void *)') : Int);
+		return protectedCall(0, 0);
 	}
 
 	public function get(name:String):Dynamic

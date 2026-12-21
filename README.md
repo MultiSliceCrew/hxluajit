@@ -162,6 +162,6 @@ trace(profiler.report(10));
 - `setClass('Point', Point)` gives Lua a Haxe class: statics, `Point.new(x, y)` and `Point(x, y)`.
 - `addTypedCallback(name, ['number', '?string'], fn)` checks the arguments and reports errors such as `script.lua:3: bad argument #1 to 'scale' (number expected, got string)`. Every callback error now starts with the script line.
 - `memoryLimitKB` stops a call that keeps using more memory after a full collection, next to `timeLimit`.
-- `compile` turns code into LuaJIT bytecode, `doBytecode` runs it, and `doStringCached(code, name, folder)` keeps compiled scripts in a folder so they load faster next time. Keep that folder where mods can not write.
+- `compile` turns code into LuaJIT bytecode, `doBytecode` runs it, and `doStringCached(code, name, folder)` keeps compiled scripts in a folder so they load faster next time. Keep that folder where mods can not write. `LuaBytecode` does the same on any `lua_State`, with `trimCache` for old files.
 - The sandbox now removes `string.dump` and refuses binary chunks in `load` and `loadstring`, since crafted bytecode can escape a sandbox.
 
