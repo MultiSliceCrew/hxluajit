@@ -8,8 +8,8 @@
 		"haxe"
 	],
 	"description": "Haxe/hxcpp @:native bindings for LuaJIT.",
-	"version": "1.7.0",
-	"releasenote": "JSON, Haxe classes, typed callbacks, memory limits, bytecode cache and a safer sandbox",
+	"version": "1.8.0",
+	"releasenote": "Errors with local variables and name suggestions, a watchdog for endless loops, classes and more table, string and math helpers",
 	"contributors": [
 		"MAJigsaw77",
 		"Brenninho123"

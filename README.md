@@ -165,3 +165,25 @@ trace(profiler.report(10));
 - `compile` turns code into LuaJIT bytecode, `doBytecode` runs it, and `doStringCached(code, name, folder)` keeps compiled scripts in a folder so they load faster next time. Keep that folder where mods can not write. `LuaBytecode` does the same on any `lua_State`, with `trimCache` for old files.
 - The sandbox now removes `string.dump` and refuses binary chunks in `load` and `loadstring`, since crafted bytecode can escape a sandbox.
 
+### More in 1.8.0
+
+- `LuaTrace.call(ptr, argCount, resultCount)` works like `lua_pcall`, and its errors have the traceback plus a `locals:` line with the variables of the function that failed, for example `locals: x = 3, name = "bf", target = nil`. Set `LuaTrace.locals = false` to leave it out, and `LuaTrace.maxLocals` to change how many are listed.
+- `LuaWatchdog.start(ptr, seconds)` and `LuaWatchdog.stop(ptr)` stop loops that never end on any `lua_State`. Only the time spent running Lua counts, so scripts that load many files are not stopped. The JIT is off in between, because compiled loops do not check hooks.
+- `LuaSuggest.explain(error, names)` adds `did you mean 'makeLuaSprite'?` to errors about functions that do not exist. `closest` and `distance` are also available.
+- `LuaCompat.apply` adds more helpers for scripts:
+  - `table.deepcopy`, `merge`, `map`, `filter`, `reduce`, `each`, `reverse`, `slice`, `shuffle`, `count`, `values` and `isEmpty`
+  - `string.capitalize`, `padStart`, `padEnd` and `lines`
+  - `math.map`, `wrap`, `distance` and `angle`
+  - `class(name, parent)` for objects:
+
+```lua
+local Animal = class("Animal")
+function Animal:init(name) self.name = name end
+function Animal:speak() return self.name .. "!" end
+
+local Dog = class("Dog", Animal)
+function Dog:init(name) Animal.init(self, name) self.legs = 4 end
+
+local rex = Dog("Rex")
+print(rex:speak(), rex:is(Animal), rex)
+```

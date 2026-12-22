@@ -62,11 +62,46 @@ class LuaCompat
 		+ 'math.round = math.round or function(x) return math.floor(x + 0.5) end\n'
 		+ 'math.sign = math.sign or function(x) if x > 0 then return 1 elseif x < 0 then return -1 end return 0 end\n';
 
+	public static final TABLE_EXTRAS:String = 'table.deepcopy = table.deepcopy or function(t) local seen = {} local function copy(v) if type(v) ~= "table" then return v end '
+		+ 'if seen[v] then return seen[v] end local out = {} seen[v] = out for k, x in pairs(v) do out[copy(k)] = copy(x) end return setmetatable(out, getmetatable(v)) end return copy(t) end\n'
+		+ 'table.merge = table.merge or function(t, ...) for i = 1, select("#", ...) do for k, v in pairs((select(i, ...))) do t[k] = v end end return t end\n'
+		+ 'table.map = table.map or function(t, f) local out = {} for k, v in pairs(t) do out[k] = f(v, k) end return out end\n'
+		+ 'table.filter = table.filter or function(t, f) local out = {} for i, v in ipairs(t) do if f(v, i) then out[#out + 1] = v end end return out end\n'
+		+ 'table.reduce = table.reduce or function(t, f, start) local value = start for i, v in ipairs(t) do if value == nil then value = v else value = f(value, v, i) end end return value end\n'
+		+ 'table.each = table.each or function(t, f) for k, v in pairs(t) do f(v, k) end return t end\n'
+		+ 'table.reverse = table.reverse or function(t) local out, n = {}, #t for i = 1, n do out[i] = t[n - i + 1] end return out end\n'
+		+ 'table.slice = table.slice or function(t, first, last) local out, n = {}, #t first = first or 1 last = last or n if first < 0 then first = n + first + 1 end if last < 0 then last = n + last + 1 end '
+		+ 'for i = math.max(1, first), math.min(n, last) do out[#out + 1] = t[i] end return out end\n'
+		+ 'table.shuffle = table.shuffle or function(t) for i = #t, 2, -1 do local j = math.random(i) t[i], t[j] = t[j], t[i] end return t end\n'
+		+ 'table.count = table.count or function(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end\n'
+		+ 'table.values = table.values or function(t) local out = {} for _, v in pairs(t) do out[#out + 1] = v end return out end\n'
+		+ 'table.isEmpty = table.isEmpty or function(t) return next(t) == nil end\n'
+		+ 'string.capitalize = string.capitalize or function(s) return (s:gsub("^%l", string.upper)) end\n'
+		+ 'string.padStart = string.padStart or function(s, n, c) return string.rep(c or " ", n - #s) .. s end\n'
+		+ 'string.padEnd = string.padEnd or function(s, n, c) return s .. string.rep(c or " ", n - #s) end\n'
+		+ 'string.lines = string.lines or function(s) local out = {} for line in (s:gsub("\\r\\n", "\\n") .. "\\n"):gmatch("(.-)\\n") do out[#out + 1] = line end return out end\n'
+		+ 'math.map = math.map or function(x, a, b, c, d) return c + (x - a) * (d - c) / (b - a) end\n'
+		+ 'math.wrap = math.wrap or function(x, a, b) local size = b - a + 1 return (x - a) % size + a end\n'
+		+ 'math.distance = math.distance or function(x1, y1, x2, y2) return math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) end\n'
+		+ 'math.angle = math.angle or function(x1, y1, x2, y2) return math.deg(math.atan2(y2 - y1, x2 - x1)) end\n';
+
+	public static final CLASS:String = 'if class == nil then function class(name, parent) if type(name) ~= "string" then name, parent = nil, name end '
+		+ 'local c = {__name = name or "object", super = parent} c.__index = c '
+		+ 'if parent then for k, v in pairs(parent) do if type(k) == "string" and k:sub(1, 2) == "__" and k ~= "__index" and k ~= "__name" then c[k] = v end end end '
+		+ 'if c.__tostring == nil then c.__tostring = function(self) return getmetatable(self).__name end end '
+		+ 'function c.is(self, other) local k = getmetatable(self) while k do if k == other then return true end k = k.super end return false end '
+		+ 'function c.new(...) local self = setmetatable({}, c) if self.init then self:init(...) end return self end '
+		+ 'return setmetatable(c, {__index = parent, __call = function(_, ...) return c.new(...) end, __tostring = function() return "class " .. c.__name end}) end end\n';
+
 	public static function apply(L:cpp.RawPointer<Lua_State>, extras:Bool = true):Bool
 	{
 		var ok:Bool = run(L, CODE);
-		if (extras && !run(L, STRING_EXTRAS))
-			ok = false;
+		if (extras)
+		{
+			for (code in [STRING_EXTRAS, TABLE_EXTRAS, CLASS])
+				if (!run(L, code))
+					ok = false;
+		}
 		return ok;
 	}
 
