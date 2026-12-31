@@ -55,7 +55,12 @@ class LuaHandle
 		this.owner = owner;
 		this.ref = ref;
 		if (ref >= 0)
-			untyped __cpp__('_hx_set_finalizer({0}, referenceLost)', this);
+			watch(this);
+	}
+
+	static function watch(handle:LuaHandle):Void
+	{
+		untyped __cpp__('_hx_set_finalizer({0}, referenceLost)', handle);
 	}
 
 	public static function newOwner():Int
