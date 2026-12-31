@@ -8,8 +8,8 @@
 		"haxe"
 	],
 	"description": "Haxe/hxcpp @:native bindings for LuaJIT.",
-	"version": "1.8.0",
-	"releasenote": "Errors with local variables and name suggestions, a watchdog for endless loops, classes and more table, string and math helpers",
+	"version": "1.9.0",
+	"releasenote": "Functions and objects free themselves, strings keep every byte, closing a script while it runs is safe and coroutines have time limits",
 	"contributors": [
 		"MAJigsaw77",
 		"Brenninho123"

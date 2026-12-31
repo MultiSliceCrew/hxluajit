@@ -59,6 +59,46 @@ static int __hxluajit_object_id(lua_State *L, int index)
 	return same ? *((int *)data) : -1;
 }
 
+static void __hxluajit_object_cache(lua_State *L)
+{
+	lua_getfield(L, LUA_REGISTRYINDEX, "hxluajit.objects");
+	if (lua_istable(L, -1))
+		return;
+	lua_pop(L, 1);
+	lua_newtable(L);
+	lua_newtable(L);
+	lua_pushstring(L, "v");
+	lua_setfield(L, -2, "__mode");
+	lua_setmetatable(L, -2);
+	lua_pushvalue(L, -1);
+	lua_setfield(L, LUA_REGISTRYINDEX, "hxluajit.objects");
+}
+
+static int __hxluajit_object_state(lua_State *L)
+{
+	static int last = 0;
+	lua_getfield(L, LUA_REGISTRYINDEX, "hxluajit.state");
+	int state = (int)lua_tonumber(L, -1);
+	lua_pop(L, 1);
+	if (state != 0)
+		return state;
+	state = ++last;
+	lua_pushnumber(L, state);
+	lua_setfield(L, LUA_REGISTRYINDEX, "hxluajit.state");
+	return state;
+}
+
+static bool __hxluajit_object_find(lua_State *L, int id)
+{
+	__hxluajit_object_cache(L);
+	lua_rawgeti(L, -1, id);
+	lua_remove(L, -2);
+	if (lua_type(L, -1) == LUA_TUSERDATA)
+		return true;
+	lua_pop(L, 1);
+	return false;
+}
+
 static void __hxluajit_object_new(lua_State *L, int id)
 {
 	int *slot = (int *)lua_newuserdata(L, sizeof(int));
@@ -83,6 +123,10 @@ static void __hxluajit_object_new(lua_State *L, int id)
 		lua_setfield(L, -2, "__metatable");
 	}
 	lua_setmetatable(L, -2);
+	__hxluajit_object_cache(L);
+	lua_pushvalue(L, -2);
+	lua_rawseti(L, -2, id);
+	lua_pop(L, 1);
 }
 
 static void __hxluajit_object_push_method(lua_State *L, int id, const char *name)
@@ -110,6 +154,10 @@ class LuaObject
 	public static var live(get, never):Int;
 
 	static final objects:Map<Int, Dynamic> = [];
+
+	static final known:Map<Int, LuaKnownObjects> = [];
+
+	static final homes:Map<Int, Int> = [];
 
 	static var count:Int = 0;
 
@@ -143,8 +191,25 @@ class LuaObject
 			Lua.pushnil(L);
 			return;
 		}
+		final state:Int = untyped __cpp__('__hxluajit_object_state({0})', L);
+		var list:Null<LuaKnownObjects> = known.get(state);
+		if (list == null)
+			known.set(state, list = new LuaKnownObjects());
+		final identified:Bool = !Reflect.isFunction(object);
+		if (identified)
+		{
+			final existing:Null<Int> = list.ids.get(object);
+			if (existing != null && (untyped __cpp__('__hxluajit_object_find({0}, {1})', L, existing) : Bool))
+				return;
+		}
 		final id:Int = nextId++;
 		objects.set(id, object);
+		if (identified)
+		{
+			list.ids.set(object, id);
+			list.size++;
+			homes.set(id, state);
+		}
 		count++;
 		untyped __cpp__('__hxluajit_object_new({0}, {1})', L, id);
 	}
@@ -170,6 +235,8 @@ class LuaObject
 	public static function clear():Void
 	{
 		objects.clear();
+		known.clear();
+		homes.clear();
 		count = 0;
 	}
 
@@ -210,7 +277,7 @@ class LuaObject
 	{
 		final type:Int = Lua.type(L, index);
 		if (type == Lua.TSTRING)
-			return Lua.tostring(L, index).toString();
+			return LuaStrings.read(L, index);
 		if (type == Lua.TNUMBER)
 			return Std.string(Std.int(Lua.tonumber(L, index)));
 		return null;
@@ -373,8 +440,24 @@ class LuaObject
 	public static function collect(ptr:cpp.Pointer<Lua_State>):Int
 	{
 		final id:Int = idAt(ptr.raw, 1);
-		if (id >= 0 && objects.remove(id))
-			count--;
+		if (id < 0 || !objects.exists(id))
+			return 0;
+		final home:Null<Int> = homes.get(id);
+		if (home != null)
+		{
+			final list:Null<LuaKnownObjects> = known.get(home);
+			final object:Dynamic = objects.get(id);
+			if (list != null)
+			{
+				if (list.ids.get(object) == id)
+					list.ids.remove(object);
+				if (--list.size <= 0)
+					known.remove(home);
+			}
+			homes.remove(id);
+		}
+		objects.remove(id);
+		count--;
 		return 0;
 	}
 
@@ -403,6 +486,15 @@ class LuaObject
 		Lua.pushinteger(L, size);
 		return 1;
 	}
+}
+
+private class LuaKnownObjects
+{
+	public final ids:haxe.ds.ObjectMap<Dynamic, Int> = new haxe.ds.ObjectMap();
+
+	public var size:Int = 0;
+
+	public function new() {}
 }
 
 class LuaObjectRef

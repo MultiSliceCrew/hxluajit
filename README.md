@@ -187,3 +187,13 @@ function Dog:init(name) Animal.init(self, name) self.legs = 4 end
 local rex = Dog("Rex")
 print(rex:speak(), rex:is(Animal), rex)
 ```
+
+### More in 1.9.0
+
+- Lua functions that reached Haxe free themselves when nothing uses them anymore, so `release()` is only needed to free them right away. Haxe functions given to Lua free themselves too. Both stayed in memory until the script closed.
+- Strings keep every byte. They used to end at the first zero. `haxe.io.Bytes` reaches Lua as a string, `Int64` as a number, and `LuaStrings` reads and writes both on any `lua_State`.
+- The same Haxe object is always the same value in Lua, so it works as the key of a table and with `rawequal`, and reading `player.scale.x` in a loop no longer makes a new object each time.
+- `close()` can be called while the script runs, for example from one of its callbacks. The script stops there and the state is freed when the call ends. It crashed before.
+- `timeLimit` and `memoryLimitKB` also stop coroutines, and stay on after a call inside another one.
+- `LuaEvents` compiles again, and `events.once` only removes its own handler when the same function was also added with `events.on`.
+- `LuaHandle` gives projects with their own wrapper the same references that free themselves: `new LuaHandle(owner, ref)` with an id from `LuaHandle.newOwner()`, and `LuaHandle.collect(owner, state)` before a call.

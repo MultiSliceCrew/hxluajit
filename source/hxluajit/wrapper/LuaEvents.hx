@@ -50,7 +50,12 @@ function events.dispatch(name, ...)
   local called, cancelled = 0, false
   for i = 1, #snapshot do
     local entry = snapshot[i]
-    if entry.once then events.off(name, entry.fn) end
+    if entry.once then
+      for j = #list, 1, -1 do
+        if list[j] == entry then table.remove(list, j) end
+      end
+      if #list == 0 and handlers[name] == list then handlers[name] = nil end
+    end
     local result = entry.fn(...)
     called = called + 1
     if result == false then cancelled = true break end
@@ -88,7 +93,7 @@ return events
 	{
 		this.state = state;
 		this.globalName = globalName;
-		state.addCallback("__hxevents_forward", forward);
+		state.addCallback("__hxevents_forward", args -> forward(args));
 		state.doString(globalName + " = (function()\n" + SOURCE + "\nend)()", "events");
 	}
 

@@ -84,7 +84,18 @@ class LuaCoroutine
 			LuaConverter.push(T, arg);
 		status = RUNNING;
 		resumes++;
+		@:privateAccess final deadline:Float = LuaState.deadline;
+		@:privateAccess final ceiling:Int = LuaState.memoryCeiling;
+		@:privateAccess owner.enter();
 		final result:Int = Lua.resume(T, list.length);
+		@:privateAccess final open:Bool = owner.leave(deadline, ceiling);
+		if (!open)
+		{
+			status = DEAD;
+			ref = LuaL.NOREF;
+			thread = null;
+			return [];
+		}
 		if (result == Lua.YIELD || result == Lua.OK)
 		{
 			final top:Int = Lua.gettop(T);
@@ -96,8 +107,7 @@ class LuaCoroutine
 				release();
 			return values;
 		}
-		final message:cpp.ConstCharStar = Lua.tostring(T, -1);
-		lastError = message == null ? 'unknown error in a coroutine' : message.toString();
+		lastError = LuaStrings.read(T, -1) ?? 'unknown error in a coroutine';
 		Lua.settop(T, 0);
 		status = FAILED;
 		release();

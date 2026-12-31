@@ -34,8 +34,7 @@ class LuaConverter
 					return Std.int(value);
 				return value;
 			case type if (type == Lua.TSTRING):
-				final value:cpp.ConstCharStar = Lua.tostring(L, index);
-				return value == null ? '' : value.toString();
+				return LuaStrings.read(L, index) ?? '';
 			case type if (type == Lua.TTABLE):
 				return depth >= maxDepth ? null : tableToHaxe(L, Lua.absindex(L, index), depth);
 			case type if (type == Lua.TFUNCTION):
@@ -86,7 +85,7 @@ class LuaConverter
 			final keyType:Int = Lua.type(L, -2);
 			var key:Null<String> = null;
 			if (keyType == Lua.TSTRING)
-				key = Lua.tostring(L, -2).toString();
+				key = LuaStrings.read(L, -2);
 			else if (keyType == Lua.TNUMBER)
 			{
 				final number:Float = Lua.tonumber(L, -2);
@@ -127,7 +126,7 @@ class LuaConverter
 
 		if (Std.isOfType(value, String))
 		{
-			Lua.pushstring(L, (value : String));
+			LuaStrings.push(L, (value : String));
 			return;
 		}
 
@@ -169,8 +168,9 @@ class LuaConverter
 			Lua.newtable(L);
 			for (key => item in map)
 			{
+				LuaStrings.push(L, key);
 				push(L, item, depth + 1);
-				Lua.setfield(L, -2, key);
+				Lua.rawset(L, -3);
 			}
 			return;
 		}
@@ -193,8 +193,9 @@ class LuaConverter
 			Lua.createtable(L, 0, fields.length);
 			for (field in fields)
 			{
+				LuaStrings.push(L, field);
 				push(L, Reflect.field(value, field), depth + 1);
-				Lua.setfield(L, -2, field);
+				Lua.rawset(L, -3);
 			}
 			return;
 		}
@@ -211,7 +212,20 @@ class LuaConverter
 			return;
 		}
 
-		Lua.pushstring(L, Std.string(value));
+		if (Std.isOfType(value, haxe.io.Bytes))
+		{
+			LuaStrings.pushBytes(L, value);
+			return;
+		}
+
+		if (haxe.Int64.isInt64(value))
+		{
+			final number:haxe.Int64 = value;
+			Lua.pushnumber(L, number.high * 4294967296.0 + (number.low < 0 ? number.low + 4294967296.0 : number.low));
+			return;
+		}
+
+		LuaStrings.push(L, Std.string(value));
 	}
 }
 #end

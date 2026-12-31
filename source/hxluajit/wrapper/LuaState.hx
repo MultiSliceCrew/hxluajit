@@ -9,7 +9,32 @@ import hxluajit.Types;
 @:cppFileCode('
 static int __hxluajit_dispatch(lua_State *L)
 {
-	return ::hxluajit::wrapper::LuaState_obj::dispatch(::cpp::Pointer< lua_State >(L));
+	const int results = ::hxluajit::wrapper::LuaState_obj::dispatch(::cpp::Pointer< lua_State >(L));
+	return results < 0 ? luaL_error(L, "the script was closed") : results;
+}
+
+static int __hxluajit_slot_gc(lua_State *L)
+{
+	const int *slot = (const int *)lua_touserdata(L, 1);
+	if (slot != NULL)
+		::hxluajit::wrapper::LuaState_obj::freeSlot(slot[0], slot[1]);
+	return 0;
+}
+
+static void __hxluajit_push_slot(lua_State *L, int owner, int index)
+{
+	lua_pushnumber(L, index);
+	lua_pushnumber(L, owner);
+	int *slot = (int *)lua_newuserdata(L, sizeof(int) * 2);
+	slot[0] = owner;
+	slot[1] = index;
+	if (luaL_newmetatable(L, "hxluajit.slot"))
+	{
+		lua_pushcfunction(L, __hxluajit_slot_gc);
+		lua_setfield(L, -2, "__gc");
+	}
+	lua_setmetatable(L, -2);
+	lua_pushcclosure(L, __hxluajit_dispatch, 3);
 }
 
 static int __hxluajit_traceback(lua_State *L)
@@ -79,8 +104,6 @@ class LuaState
 	public var traceback:Bool = true;
 
 	public var onPrint:Null<String->Void> = null;
-
-	static var nextId:Int = 1;
 
 	static var deadline:Float = -1;
 
@@ -168,7 +191,8 @@ class LuaState
 		}
 		if (!protectedCall(0, Lua.MULTRET))
 		{
-			Lua.settop(L, base);
+			if (!closed)
+				Lua.settop(L, base);
 			return null;
 		}
 		final top:Int = Lua.gettop(L);
@@ -183,9 +207,29 @@ class LuaState
 
 	final callbackIndices:Map<String, Int> = [];
 
+	final freeSlots:Array<Int> = [];
+
+	var running:Int = 0;
+
+	public var callbackCount(get, never):Int;
+
+	function get_callbackCount():Int
+	{
+		return callbacks.length - freeSlots.length;
+	}
+
+	public static function freeSlot(owner:Int, index:Int):Void
+	{
+		final state:Null<LuaState> = states.get(owner);
+		if (state == null || state.callbacks[index] == null)
+			return;
+		state.callbacks[index] = null;
+		state.freeSlots.push(index);
+	}
+
 	public function new(openLibraries:Bool = true, sandboxed:Bool = false)
 	{
-		id = nextId++;
+		id = LuaHandle.newOwner();
 		states.set(id, this);
 		L = LuaL.newstate();
 		Lua.pushnumber(L, id);
@@ -215,7 +259,7 @@ class LuaState
 		final state:cpp.RawPointer<Lua_State> = ptr.raw;
 		final index:Int = Std.int(Lua.tonumber(state, Lua.upvalueindex(1)));
 		final owner:Null<LuaState> = states.get(Std.int(Lua.tonumber(state, Lua.upvalueindex(2))));
-		if (owner == null || owner.closed || index < 0 || index >= owner.callbacks.length)
+		if (owner == null || owner.closed || index < 0 || index >= owner.callbacks.length || owner.callbacks[index] == null)
 			return 0;
 
 		final count:Int = Lua.gettop(state);
@@ -228,14 +272,15 @@ class LuaState
 		catch (e:Dynamic)
 		{
 			untyped __cpp__('luaL_where({0}, 1)', state);
-			final where:cpp.ConstCharStar = Lua.tostring(state, -1);
-			final location:String = where == null ? '' : where.toString();
+			final location:String = LuaStrings.read(state, -1) ?? '';
 			Lua.pop(state, 1);
+			if (owner.closed)
+				return -1;
 			owner.report(location + Std.string(e));
-			return 0;
+			return owner.closed ? -1 : 0;
 		}
 		if (owner.closed)
-			return 0;
+			return -1;
 		if (Std.isOfType(result, LuaMulti))
 		{
 			final values:Array<Dynamic> = (cast result : LuaMulti).values;
@@ -449,8 +494,7 @@ class LuaState
 		var index:Null<Int> = callbackIndices.get(name);
 		if (index == null)
 		{
-			index = callbacks.length;
-			callbacks.push(callback);
+			index = takeSlot(callback);
 			callbackIndices.set(name, index);
 		}
 		else
@@ -469,9 +513,20 @@ class LuaState
 
 	static function pushHaxeFunction(owner:LuaState, ptr:cpp.Pointer<Lua_State>, callback:Array<Dynamic>->Dynamic):Void
 	{
-		final index:Int = owner.callbacks.length;
-		owner.callbacks.push(callback);
-		pushClosure(ptr, index, owner.id);
+		final index:Int = owner.takeSlot(callback);
+		untyped __cpp__('__hxluajit_push_slot({0}, {1}, {2})', ptr.raw, owner.id, index);
+	}
+
+	function takeSlot(callback:Array<Dynamic>->Dynamic):Int
+	{
+		final free:Null<Int> = freeSlots.pop();
+		if (free != null)
+		{
+			callbacks[free] = callback;
+			return free;
+		}
+		callbacks.push(callback);
+		return callbacks.length - 1;
 	}
 
 	public function callMulti(name:String, ?args:Array<Dynamic>):Array<Dynamic>
@@ -650,25 +705,29 @@ class LuaState
 		if (closed)
 			return;
 		closed = true;
-		states.remove(id);
+		if (running > 0)
+			return;
+		dispose();
+	}
+
+	function dispose():Void
+	{
 		LuaProfiler.forget(id);
 		final state = L;
 		L = null;
 		if (state != null)
+		{
+			LuaHandle.collect(id, null);
 			Lua.close(state);
+		}
+		states.remove(id);
 	}
 
 	function protectedCall(argCount:Int, resultCount:Int):Bool
 	{
 		final previous:Float = deadline;
 		final previousCeiling:Int = memoryCeiling;
-		if (limited())
-		{
-			deadline = timeLimit > 0 ? haxe.Timer.stamp() + timeLimit : -1;
-			memoryCeiling = memoryLimitKB;
-			if (!profiling)
-				untyped __cpp__('lua_sethook({0}, __hxluajit_hook, LUA_MASKCOUNT, 10000)', L);
-		}
+		enter();
 		var handler:Int = 0;
 		if (traceback)
 		{
@@ -683,15 +742,8 @@ class LuaState
 			profiler.unwind(frames);
 		if (handler != 0)
 			Lua.remove(L, handler);
-		if (limited())
-		{
-			if (profiling)
-				untyped __cpp__('lua_sethook({0}, __hxluajit_hook, LUA_MASKCALL | LUA_MASKRET, 0)', L);
-			else
-				untyped __cpp__('lua_sethook({0}, NULL, 0, 0)', L);
-			deadline = previous;
-			memoryCeiling = previousCeiling;
-		}
+		if (!leave(previous, previousCeiling))
+			return false;
 		if (status != Lua.OK)
 		{
 			report(popString());
@@ -700,10 +752,40 @@ class LuaState
 		return true;
 	}
 
+	function enter():Void
+	{
+		LuaHandle.collect(id, L);
+		running++;
+		if (!limited())
+			return;
+		deadline = timeLimit > 0 ? haxe.Timer.stamp() + timeLimit : -1;
+		memoryCeiling = memoryLimitKB;
+		if (!profiling)
+			untyped __cpp__('lua_sethook({0}, __hxluajit_hook, LUA_MASKCOUNT, 10000)', L);
+	}
+
+	function leave(previousDeadline:Float, previousCeiling:Int):Bool
+	{
+		running--;
+		if (limited())
+		{
+			if (profiling)
+				untyped __cpp__('lua_sethook({0}, __hxluajit_hook, LUA_MASKCALL | LUA_MASKRET, 0)', L);
+			else if (running == 0)
+				untyped __cpp__('lua_sethook({0}, NULL, 0, 0)', L);
+			deadline = previousDeadline;
+			memoryCeiling = previousCeiling;
+		}
+		if (!closed)
+			return true;
+		if (running == 0)
+			dispose();
+		return false;
+	}
+
 	function popString():String
 	{
-		final value:cpp.ConstCharStar = Lua.tostring(L, -1);
-		final text:String = value == null ? 'unknown error' : value.toString();
+		final text:String = LuaStrings.read(L, -1) ?? 'unknown error';
 		Lua.pop(L, 1);
 		return text;
 	}

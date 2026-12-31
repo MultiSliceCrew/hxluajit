@@ -10,7 +10,14 @@ class LuaFunction
 {
 	public final stateId:Int;
 
-	public var ref(default, null):Int;
+	public var ref(get, never):Int;
+
+	final handle:LuaHandle;
+
+	inline function get_ref():Int
+	{
+		return handle.ref;
+	}
 
 	public var released(get, never):Bool;
 
@@ -18,7 +25,7 @@ class LuaFunction
 	function new(stateId:Int, ref:Int)
 	{
 		this.stateId = stateId;
-		this.ref = ref;
+		handle = new LuaHandle(stateId, ref);
 	}
 
 	public var alive(get, never):Bool;
@@ -76,9 +83,7 @@ class LuaFunction
 		if (released)
 			return;
 		final owner:Null<LuaState> = LuaState.byId(stateId);
-		if (owner != null && !owner.closed)
-			LuaL.unref(@:privateAccess owner.L, Lua.REGISTRYINDEX, ref);
-		ref = LuaL.NOREF;
+		@:privateAccess handle.release(owner != null && !owner.closed ? owner.L : null);
 	}
 
 	public function toFunction():Dynamic
