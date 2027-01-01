@@ -73,16 +73,26 @@ class LuaHandle
 		return ref == LuaL.NOREF;
 	}
 
-	public function release(L:Null<cpp.RawPointer<Lua_State>>):Void
+	public extern inline function release(L:cpp.RawPointer<Lua_State>):Void
+	{
+		releaseIn(cpp.Pointer.fromRaw(L));
+	}
+
+	public static extern inline function collect(owner:Int, L:cpp.RawPointer<Lua_State>):Int
+	{
+		return collectIn(owner, cpp.Pointer.fromRaw(L));
+	}
+
+	function releaseIn(state:cpp.Pointer<Lua_State>):Void
 	{
 		if (released)
 			return;
-		if (L != null)
-			LuaL.unref(L, Lua.REGISTRYINDEX, ref);
+		if (state != null)
+			LuaL.unref(state.raw, Lua.REGISTRYINDEX, ref);
 		ref = LuaL.NOREF;
 	}
 
-	public static function collect(owner:Int, L:Null<cpp.RawPointer<Lua_State>>):Int
+	static function collectIn(owner:Int, state:cpp.Pointer<Lua_State>):Int
 	{
 		var count:Int = 0;
 		untyped __cpp__('
@@ -96,8 +106,8 @@ class LuaHandle
 			LostReference *next = list->next;
 			if (list->owner == {0})
 			{
-				if ({1} != NULL)
-					luaL_unref({1}, LUA_REGISTRYINDEX, list->reference);
+				if ({1}.ptr != NULL)
+					luaL_unref({1}.ptr, LUA_REGISTRYINDEX, list->reference);
 				free(list);
 				{2}++;
 			}
@@ -111,7 +121,7 @@ class LuaHandle
 			list = next;
 		}
 		if (first != NULL)
-			giveBack(first, last)', owner, L, count);
+			giveBack(first, last)', owner, state, count);
 		return count;
 	}
 }

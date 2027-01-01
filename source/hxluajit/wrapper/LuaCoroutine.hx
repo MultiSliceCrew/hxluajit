@@ -65,7 +65,7 @@ class LuaCoroutine
 		stateId = owner.id;
 	}
 
-	function adopt(L:cpp.RawPointer<Lua_State>):Void
+	extern inline function adopt(L:cpp.RawPointer<Lua_State>):Void
 	{
 		final created:cpp.RawPointer<Lua_State> = Lua.newthread(L);
 		ref = LuaL.ref(L, Lua.REGISTRYINDEX);

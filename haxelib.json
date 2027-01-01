@@ -8,8 +8,8 @@
 		"haxe"
 	],
 	"description": "Haxe/hxcpp @:native bindings for LuaJIT.",
-	"version": "1.9.0",
-	"releasenote": "Functions and objects free themselves, strings keep every byte, closing a script while it runs is safe and coroutines have time limits",
+	"version": "1.9.1",
+	"releasenote": "Fixed the builds with compiled scripts (cppia), which stopped at LuaHandle and LuaCoroutine",
 	"contributors": [
 		"MAJigsaw77",
 		"Brenninho123"
